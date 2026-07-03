@@ -4,6 +4,7 @@
     D3D11CreateDevice;
     D3D11CreateDeviceAndSwapChain;
     D3D11On12CreateDevice;
+    dxvk_native_abi_version;
 
   local:
     *;

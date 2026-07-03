@@ -8,6 +8,10 @@
 #include "d3d11_enums.h"
 #include "d3d11_interop.h"
 
+#ifndef _WIN32
+#include <directx-native/dxn_embedder.h>
+#endif
+
 namespace dxvk {
   Logger Logger::s_instance("d3d11.log");
 }
@@ -446,5 +450,10 @@ extern "C" {
       return E_FAIL;
     }
   }
+
+#ifndef _WIN32
+  // The directx-native embedder API (dxn_embedder.h) under dxvk_.
+  DLLEXPORT DXN_DEFINE_NATIVE_ABI_VERSION(dxvk_)
+#endif
 
 }
