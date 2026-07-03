@@ -1136,6 +1136,14 @@ namespace dxvk {
     VkMemoryRequirements2 requirements = { VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2, &dedicatedRequirements };
     vk->vkGetImageMemoryRequirements2(vk->device(), &requirementInfo, &requirements);
 
+    // External memory imports restrict the usable memory types
+    requirements.memoryRequirements.memoryTypeBits &= allocationInfo.memoryTypeBits;
+
+    if (!requirements.memoryRequirements.memoryTypeBits) {
+      vk->vkDestroyImage(vk->device(), image, nullptr);
+      throw DxvkError("Failed to create image: No compatible memory types");
+    }
+
     // For shared resources, we always require a dedicated allocation
     if (next) {
       dedicatedRequirements.requiresDedicatedAllocation = VK_TRUE;
@@ -1396,6 +1404,16 @@ namespace dxvk {
       if (vk->vkAllocateMemory(vk->device(), &memoryInfo, nullptr, &result.memory))
         return DxvkDeviceMemory();
     }
+
+#ifndef _WIN32
+    // An fd imported here belongs to Vulkan now, whatever happens to the
+    // allocation later: say so in the caller's import info, which owns it
+    // only while it is still >= 0.
+    for (auto s = reinterpret_cast<VkBaseOutStructure*>(const_cast<void*>(next)); s; s = s->pNext) {
+      if (s->sType == VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR)
+        reinterpret_cast<VkImportMemoryFdInfoKHR*>(s)->fd = -1;
+    }
+#endif
 
     // Technically redundant if EXT_memory_priority is also supported, but this shouldn't hurt
     if (m_device->features().extPageableDeviceLocalMemory.pageableDeviceLocalMemory)
