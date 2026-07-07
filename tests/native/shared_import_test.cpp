@@ -15,7 +15,8 @@
  * naming a zero width, a zero array size, a zero mip count (all levels) or
  * STAGING usage is refused, and so is one naming a 4096x4096 texture,
  * whether it also claims the size that needs or no size at all: the
- * dmabuf behind it holds 64x64.  Every check prints a PASS or FAIL line; the exit status is the
+ * dmabuf behind it holds 64x64.  A swap chain on the headless WSI fails to
+ * create.  Every check prints a PASS or FAIL line; the exit status is the
  * number of failures.
  */
 
@@ -25,6 +26,7 @@
 #include <dlfcn.h>
 
 #include <d3d11_4.h>
+#include <dxgi1_2.h>
 
 #include <directx-native/dxn_shared.h>
 
@@ -130,6 +132,31 @@ int main(int argc, char** argv) {
   d.size = 0;
   check(open_as(dev, d) == E_INVALIDARG,
         "a texture larger than the dmabuf, claiming no size, refused");
+
+  Ref<IDXGIDevice> dxgiDevice;
+  Ref<IDXGIAdapter> adapter;
+  Ref<IDXGIFactory> factory;
+  if (SUCCEEDED(dev->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgiDevice)))
+   && SUCCEEDED(dxgiDevice->GetAdapter(&adapter))
+   && SUCCEEDED(adapter->GetParent(__uuidof(IDXGIFactory), reinterpret_cast<void**>(&factory)))) {
+    DXGI_SWAP_CHAIN_DESC sd = { };
+    sd.BufferDesc.Width = 64;
+    sd.BufferDesc.Height = 64;
+    sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    sd.SampleDesc.Count = 1;
+    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.BufferCount = 2;
+    sd.OutputWindow = reinterpret_cast<HWND>(uintptr_t(0x1000));
+    sd.Windowed = TRUE;
+    sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    IDXGISwapChain* sc = nullptr;
+    HRESULT hr = factory->CreateSwapChain(dev, &sd, &sc);
+    if (sc)
+      sc->Release();
+    check(FAILED(hr), "a swap chain on the headless WSI fails to create");
+  } else {
+    check(false, "DXGI factory from the device");
+  }
 
   printf("%d failure(s)\n", g_failures);
   return g_failures;
