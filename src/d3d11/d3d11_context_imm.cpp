@@ -184,12 +184,16 @@ namespace dxvk {
     if (!fence)
       return E_INVALIDARG;
 
-    EmitCs([
-      cFence = fence->GetFence(),
-      cValue = Value
-    ] (DxvkContext* ctx) {
-      ctx->signalFence(cFence, cValue);
-    });
+    // A signal at or below a value the fence was raised to from the CPU
+    // (dxvk_d3d11_fence_signal) cannot be queued; the fence stays there
+    if (fence->GetFence()->noteGpuSignal(Value)) {
+      EmitCs([
+        cFence = fence->GetFence(),
+        cValue = Value
+      ] (DxvkContext* ctx) {
+        ctx->signalFence(cFence, cValue);
+      });
+    }
 
     if (unlikely(m_device->debugFlags().test(DxvkDebugFlag::Capture)))
       m_flushReason = "Fence signal";

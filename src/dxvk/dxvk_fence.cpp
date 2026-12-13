@@ -1,3 +1,5 @@
+#include <algorithm>
+
 #include "dxvk_device.h"
 #include "dxvk_fence.h"
 
@@ -10,7 +12,8 @@ namespace dxvk {
   DxvkFence::DxvkFence(
           DxvkDevice*           device,
     const DxvkFenceCreateInfo&  info)
-  : m_vkd(device->vkd()), m_info(info) {
+  : m_vkd(device->vkd()), m_info(info),
+    m_maxValueDifference(device->properties().vk12.maxTimelineSemaphoreValueDifference) {
     VkSemaphoreTypeCreateInfo typeInfo = { VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO };
     typeInfo.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
     typeInfo.initialValue = info.initialValue;
@@ -217,6 +220,63 @@ namespace dxvk {
       }
     }
   }
+
+  bool DxvkFence::signal(uint64_t value) {
+    std::lock_guard<dxvk::mutex> lock(m_signalMutex);
+
+    uint64_t current = getValue();
+
+    if (value <= current)
+      return true;
+
+    // vkSignalSemaphore: above the current value (03258), below every
+    // pending signal (03259), within the value difference (03260)
+    pruneGpuSignals(current);
+
+    uint64_t target = value;
+
+    for (uint64_t pending : m_gpuSignals)
+      target = std::min(target, pending - 1);
+
+    if (target - current > m_maxValueDifference)
+      target = current + m_maxValueDifference;
+
+    if (target > current) {
+      VkSemaphoreSignalInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO };
+      info.semaphore = m_semaphore;
+      info.value = target;
+
+      VkResult vr = m_vkd->vkSignalSemaphore(m_vkd->device(), &info);
+
+      if (vr != VK_SUCCESS)
+        throw DxvkError(str::format("Failed to signal semaphore: ", vr));
+
+      m_cpuRaised = std::max(m_cpuRaised, target);
+    }
+
+    return target == value;
+  }
+
+
+  bool DxvkFence::noteGpuSignal(uint64_t value) {
+    std::lock_guard<dxvk::mutex> lock(m_signalMutex);
+
+    if (value <= m_cpuRaised)
+      return false;
+
+    if (m_gpuSignals.size() >= 64)
+      pruneGpuSignals(getValue());
+
+    m_gpuSignals.push_back(value);
+    return true;
+  }
+
+
+  void DxvkFence::pruneGpuSignals(uint64_t current) {
+    m_gpuSignals.erase(std::remove_if(m_gpuSignals.begin(), m_gpuSignals.end(),
+      [current] (uint64_t v) { return v <= current; }), m_gpuSignals.end());
+  }
+
 
   uint64_t DxvkFence::getValue() {
     uint64_t value = 0;

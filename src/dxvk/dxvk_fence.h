@@ -94,6 +94,33 @@ namespace dxvk {
     uint64_t getValue();
 
     /**
+     * \brief Raises the semaphore from the CPU
+     *
+     * Work waiting on the GPU for the value goes on. Raises are
+     * serialized against each other and against GPU signals a
+     * context queues (see \ref noteGpuSignal), and keep to what
+     * vkSignalSemaphore allows: never at or below the current
+     * value, never at or past a GPU signal still pending, and
+     * at most maxTimelineSemaphoreValueDifference past the
+     * current value. Within that the semaphore goes as far as
+     * it can towards the value.
+     * \param [in] value Value to raise the semaphore to
+     * \returns \c true if the semaphore is at or above the value
+     */
+    bool signal(uint64_t value);
+
+    /**
+     * \brief Notes a GPU signal a context is about to queue
+     *
+     * Until it completes, a CPU raise stays below it. One at or
+     * below a value the CPU raised the semaphore to would be an
+     * invalid signal and must not be queued.
+     * \param [in] value Value the GPU signal names
+     * \returns \c false if the signal must be dropped
+     */
+    bool noteGpuSignal(uint64_t value);
+
+    /**
      * \brief Enqueues semaphore wait
      *
      * Signals the given event when the
@@ -153,6 +180,13 @@ namespace dxvk {
 
     std::priority_queue<QueueItem>  m_queue;
     bool                            m_running    = false;
+
+    dxvk::mutex                     m_signalMutex;
+    std::vector<uint64_t>           m_gpuSignals;
+    uint64_t                        m_cpuRaised  = 0;
+    uint64_t                        m_maxValueDifference = 0;
+
+    void pruneGpuSignals(uint64_t current);
 
     dxvk::mutex                     m_mutex;
     dxvk::condition_variable        m_condVar;
