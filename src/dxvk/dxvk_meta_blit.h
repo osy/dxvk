@@ -20,6 +20,20 @@ namespace dxvk {
   };
 
   /**
+   * \brief Turn of the source picture in a blit
+   *
+   * Counter-clockwise quarter turns. With \c Rotate90, the
+   * top left corner of the source rectangle lands on the
+   * bottom left corner of the destination rectangle.
+   */
+  enum class DxvkBlitRotation : uint32_t {
+    Identity          = 0u,
+    Rotate90          = 1u,
+    Rotate180         = 2u,
+    Rotate270         = 3u,
+  };
+
+  /**
    * \brief Meta blit pipeline
    *
    * Used for all sorts of different 2D operations that cannot be
@@ -43,13 +57,16 @@ namespace dxvk {
       VkSampleCountFlagBits   dstSamples  = VK_SAMPLE_COUNT_1_BIT;
       VkSampleCountFlagBits   srcSamples  = VK_SAMPLE_COUNT_1_BIT;
       DxvkMetaBlitResolveMode resolveMode = DxvkMetaBlitResolveMode::FilterNearest;
+      /** Destination x runs along source y and vice versa */
+      bool                    transpose   = false;
 
       bool eq(const Key& other) const {
         return srcViewType  == other.srcViewType
             && dstFormat    == other.dstFormat
             && dstSamples   == other.dstSamples
             && srcSamples   == other.srcSamples
-            && resolveMode  == other.resolveMode;
+            && resolveMode  == other.resolveMode
+            && transpose    == other.transpose;
       }
 
       size_t hash() const {
@@ -59,6 +76,7 @@ namespace dxvk {
         hash.add(uint32_t(dstSamples));
         hash.add(uint32_t(srcSamples));
         hash.add(uint32_t(resolveMode));
+        hash.add(uint32_t(transpose));
         return hash;
       }
     };

@@ -98,7 +98,17 @@ namespace dxvk {
     coordZ = builder.add(ir::Op::FDiv(ir::ScalarType::eF32, coordZ,
       builder.add(ir::Op::ConvertItoF(ir::ScalarType::eF32, pushArgs.layerCount))));
 
-    ir::SsaDef coord = helper.emitConcatVector(builder, vertex.coord, coordZ);
+    // A transposed blit swaps the axes before they are scaled onto the
+    // source corners; the order of the corners then sets each direction.
+    ir::SsaDef vertexCoord = vertex.coord;
+
+    if (key.transpose) {
+      vertexCoord = helper.emitConcatVector(builder,
+        helper.emitExtractVector(builder, vertex.coord, 1u, 1u),
+        helper.emitExtractVector(builder, vertex.coord, 0u, 1u));
+    }
+
+    ir::SsaDef coord = helper.emitConcatVector(builder, vertexCoord, coordZ);
     coord = helper.emitExtractVector(builder, coord, 0u, coordDim);
 
     // Scale normalized coordinate by the source coordinate points
@@ -454,6 +464,9 @@ namespace dxvk {
 
     if (key.dstSamples > VK_SAMPLE_COUNT_1_BIT)
       name << "_msx" << uint32_t(key.dstSamples);
+
+    if (key.transpose)
+      name << "_transpose";
 
     if (key.srcSamples > VK_SAMPLE_COUNT_1_BIT) {
       name << "_msx" << uint32_t(key.srcSamples);

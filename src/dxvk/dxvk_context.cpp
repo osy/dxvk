@@ -192,12 +192,27 @@ namespace dxvk {
     const VkOffset3D*           dstOffsets,
     const Rc<DxvkImageView>&    srcView,
     const VkOffset3D*           srcOffsets,
-          VkFilter              filter) {
+          VkFilter              filter,
+          DxvkBlitRotation      rotation) {
     this->endCurrentPass(true);
 
     auto mapping = util::resolveSrcComponentMapping(
       dstView->info().unpackSwizzle(),
       srcView->info().unpackSwizzle());
+
+    // A half turn mirrors both axes, which reversed source corners
+    // express. A quarter turn also swaps the axes, which only the
+    // render pass path can do.
+    std::array<VkOffset3D, 2> srcCorners = { srcOffsets[0], srcOffsets[1] };
+
+    if (rotation == DxvkBlitRotation::Rotate90 || rotation == DxvkBlitRotation::Rotate180)
+      std::swap(srcCorners[0].x, srcCorners[1].x);
+
+    if (rotation == DxvkBlitRotation::Rotate180 || rotation == DxvkBlitRotation::Rotate270)
+      std::swap(srcCorners[0].y, srcCorners[1].y);
+
+    bool transpose = rotation == DxvkBlitRotation::Rotate90
+                  || rotation == DxvkBlitRotation::Rotate270;
 
     // Use render pass path if we need format reinterpretation or if any
     // of the images are multisampled, which HW blit does not support.
@@ -205,7 +220,8 @@ namespace dxvk {
               || srcView->image()->info().sampleCount != VK_SAMPLE_COUNT_1_BIT
               || dstView->image()->info().format != dstView->info().format
               || srcView->image()->info().format != srcView->info().format
-              || !util::isIdentityMapping(mapping);
+              || !util::isIdentityMapping(mapping)
+              || transpose;
 
     if (!useFb) {
       // Otherwise, verify that the vkCmdBlit path is supported for the given formats
@@ -221,10 +237,11 @@ namespace dxvk {
 
     if (useFb) {
       this->blitImageFb(dstView, dstOffsets,
-        srcView, srcOffsets, filter);
+        srcView, srcCorners.data(), filter,
+        transpose);
     } else {
       this->blitImageHw(dstView, dstOffsets,
-        srcView, srcOffsets, filter);
+        srcView, srcCorners.data(), filter);
     }
   }
 
@@ -3177,7 +3194,8 @@ namespace dxvk {
     const VkOffset3D*           dstOffsets,
           Rc<DxvkImageView>     srcView,
     const VkOffset3D*           srcOffsets,
-          VkFilter              filter) {
+          VkFilter              filter,
+          bool                  transpose) {
     this->invalidateState();
 
     bool dstIsDepthStencil = dstView->info().aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
@@ -3214,14 +3232,18 @@ namespace dxvk {
     std::array<VkOffset3D, 2> srcOffsetsAdjusted = { srcOffsets[0], srcOffsets[1] };
     std::array<VkOffset3D, 2> dstOffsetsAdjusted = { dstOffsets[0], dstOffsets[1] };
 
+    // When transposed, destination x runs along source y and vice versa
+    int32_t VkOffset3D::* srcAxisX = transpose ? &VkOffset3D::y : &VkOffset3D::x;
+    int32_t VkOffset3D::* srcAxisY = transpose ? &VkOffset3D::x : &VkOffset3D::y;
+
     if (dstOffsetsAdjusted[0].x > dstOffsetsAdjusted[1].x) {
       std::swap(dstOffsetsAdjusted[0].x, dstOffsetsAdjusted[1].x);
-      std::swap(srcOffsetsAdjusted[0].x, srcOffsetsAdjusted[1].x);
+      std::swap(srcOffsetsAdjusted[0].*srcAxisX, srcOffsetsAdjusted[1].*srcAxisX);
     }
 
     if (dstOffsetsAdjusted[0].y > dstOffsetsAdjusted[1].y) {
       std::swap(dstOffsetsAdjusted[0].y, dstOffsetsAdjusted[1].y);
-      std::swap(srcOffsetsAdjusted[0].y, srcOffsetsAdjusted[1].y);
+      std::swap(srcOffsetsAdjusted[0].*srcAxisY, srcOffsetsAdjusted[1].*srcAxisY);
     }
 
     if (dstOffsetsAdjusted[0].z > dstOffsetsAdjusted[1].z) {
@@ -3244,10 +3266,11 @@ namespace dxvk {
     metaKey.resolveMode = filter == VK_FILTER_NEAREST
       ? DxvkMetaBlitResolveMode::FilterNearest
       : DxvkMetaBlitResolveMode::FilterLinear;
+    metaKey.transpose = transpose;
 
     if (srcView->image()->info().sampleCount != VK_SAMPLE_COUNT_1_BIT) {
-      bool isSameExtent = (std::abs(dstOffsets[1].x - dstOffsets[0].x) == std::abs(srcOffsets[1].x - srcOffsets[0].x))
-                       && (std::abs(dstOffsets[1].y - dstOffsets[0].y) == std::abs(srcOffsets[1].y - srcOffsets[0].y))
+      bool isSameExtent = (std::abs(dstOffsets[1].x - dstOffsets[0].x) == std::abs(srcOffsets[1].*srcAxisX - srcOffsets[0].*srcAxisX))
+                       && (std::abs(dstOffsets[1].y - dstOffsets[0].y) == std::abs(srcOffsets[1].*srcAxisY - srcOffsets[0].*srcAxisY))
                        && (std::abs(dstOffsets[1].z - dstOffsets[0].z) == std::abs(srcOffsets[1].z - srcOffsets[0].z));
 
       if (isSameExtent)
