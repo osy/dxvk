@@ -415,6 +415,9 @@ namespace dxvk {
      * \param [in] rotation Turn of the source picture. The source
      *    offsets are taken before the turn, the destination offsets
      *    give where the turned picture goes.
+     * \param [in] clampToSrc Read no texel outside the source
+     *    rectangle, even with a linear filter. Ignored for
+     *    multisampled and 3D sources.
      */
     void blitImageView(
       const Rc<DxvkImageView>&    dstView,
@@ -422,7 +425,8 @@ namespace dxvk {
       const Rc<DxvkImageView>&    srcView,
       const VkOffset3D*           srcOffsets,
             VkFilter              filter,
-            DxvkBlitRotation      rotation = DxvkBlitRotation::Identity);
+            DxvkBlitRotation      rotation = DxvkBlitRotation::Identity,
+            bool                  clampToSrc = false);
     
     /**
      * \brief Clears a buffer with a fixed value
@@ -1409,7 +1413,8 @@ namespace dxvk {
             Rc<DxvkImageView>     srcView,
       const VkOffset3D*           srcOffsets,
             VkFilter              filter,
-            bool                  transpose);
+            bool                  transpose,
+            bool                  clampToSrc);
 
     void blitImageHw(
       const Rc<DxvkImageView>&    dstView,

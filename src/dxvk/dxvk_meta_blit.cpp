@@ -161,6 +161,35 @@ namespace dxvk {
 
     ir::SsaDef coord = helper.declareInput(builder, coordType, 0u, "coord");
 
+    // Keep the filter footprint inside the source rectangle: the sampler
+    // clamps to the edges of the image, not of the rectangle.
+    if (key.clampToSrc) {
+      ir::BasicType coordTypeU(ir::ScalarType::eU32, coordDim);
+
+      ir::Type infoType = ir::Type()
+        .addStructMember(coordTypeU)
+        .addStructMember(ir::ScalarType::eU32);
+
+      ir::SsaDef size = builder.add(ir::Op::ImageQuerySize(infoType, srv, builder.makeConstant(0u)));
+      size = builder.add(ir::Op::CompositeExtract(coordTypeU, size, builder.makeConstant(0u)));
+      size = builder.add(ir::Op::ConvertItoF(coordType, size));
+
+      ir::SsaDef srcCoord0 = helper.emitExtractVector(builder, pushArgs.srcCoord0, 0u, coordDim);
+      ir::SsaDef srcCoord1 = helper.emitExtractVector(builder, pushArgs.srcCoord1, 0u, coordDim);
+
+      ir::SsaDef lo = builder.add(ir::Op::ConvertItoF(coordType,
+        builder.add(ir::Op::UMin(coordTypeU, srcCoord0, srcCoord1))));
+      ir::SsaDef hi = builder.add(ir::Op::ConvertItoF(coordType,
+        builder.add(ir::Op::UMax(coordTypeU, srcCoord0, srcCoord1))));
+
+      ir::SsaDef half = helper.emitReplicateScalar(builder, coordType, builder.makeConstant(0.5f));
+
+      lo = builder.add(ir::Op::FDiv(coordType, builder.add(ir::Op::FAdd(coordType, lo, half)), size));
+      hi = builder.add(ir::Op::FDiv(coordType, builder.add(ir::Op::FSub(coordType, hi, half)), size));
+
+      coord = builder.add(ir::Op::FClamp(coordType, coord, lo, hi));
+    }
+
     ir::SsaDef layer = ir::resourceIsLayered(srcKind)
       ? builder.add(ir::Op::ConvertItoF(ir::ScalarType::eF32, pushArgs.layerIndex))
       : ir::SsaDef();
@@ -467,6 +496,9 @@ namespace dxvk {
 
     if (key.transpose)
       name << "_transpose";
+
+    if (key.clampToSrc)
+      name << "_clamp";
 
     if (key.srcSamples > VK_SAMPLE_COUNT_1_BIT) {
       name << "_msx" << uint32_t(key.srcSamples);

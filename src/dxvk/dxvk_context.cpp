@@ -193,7 +193,8 @@ namespace dxvk {
     const Rc<DxvkImageView>&    srcView,
     const VkOffset3D*           srcOffsets,
           VkFilter              filter,
-          DxvkBlitRotation      rotation) {
+          DxvkBlitRotation      rotation,
+          bool                  clampToSrc) {
     this->endCurrentPass(true);
 
     auto mapping = util::resolveSrcComponentMapping(
@@ -214,6 +215,12 @@ namespace dxvk {
     bool transpose = rotation == DxvkBlitRotation::Rotate90
                   || rotation == DxvkBlitRotation::Rotate270;
 
+    // Point sampling at pixel centres never leaves the source rectangle
+    clampToSrc &= filter == VK_FILTER_LINEAR
+      && srcView->image()->info().sampleCount == VK_SAMPLE_COUNT_1_BIT
+      && (srcView->info().viewType == VK_IMAGE_VIEW_TYPE_2D
+       || srcView->info().viewType == VK_IMAGE_VIEW_TYPE_2D_ARRAY);
+
     // Use render pass path if we need format reinterpretation or if any
     // of the images are multisampled, which HW blit does not support.
     bool useFb = dstView->image()->info().sampleCount != VK_SAMPLE_COUNT_1_BIT
@@ -221,7 +228,7 @@ namespace dxvk {
               || dstView->image()->info().format != dstView->info().format
               || srcView->image()->info().format != srcView->info().format
               || !util::isIdentityMapping(mapping)
-              || transpose;
+              || transpose || clampToSrc;
 
     if (!useFb) {
       // Otherwise, verify that the vkCmdBlit path is supported for the given formats
@@ -238,7 +245,7 @@ namespace dxvk {
     if (useFb) {
       this->blitImageFb(dstView, dstOffsets,
         srcView, srcCorners.data(), filter,
-        transpose);
+        transpose, clampToSrc);
     } else {
       this->blitImageHw(dstView, dstOffsets,
         srcView, srcCorners.data(), filter);
@@ -3195,7 +3202,8 @@ namespace dxvk {
           Rc<DxvkImageView>     srcView,
     const VkOffset3D*           srcOffsets,
           VkFilter              filter,
-          bool                  transpose) {
+          bool                  transpose,
+          bool                  clampToSrc) {
     this->invalidateState();
 
     bool dstIsDepthStencil = dstView->info().aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
@@ -3267,6 +3275,7 @@ namespace dxvk {
       ? DxvkMetaBlitResolveMode::FilterNearest
       : DxvkMetaBlitResolveMode::FilterLinear;
     metaKey.transpose = transpose;
+    metaKey.clampToSrc = clampToSrc;
 
     if (srcView->image()->info().sampleCount != VK_SAMPLE_COUNT_1_BIT) {
       bool isSameExtent = (std::abs(dstOffsets[1].x - dstOffsets[0].x) == std::abs(srcOffsets[1].*srcAxisX - srcOffsets[0].*srcAxisX))

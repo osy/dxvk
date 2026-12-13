@@ -59,6 +59,9 @@ namespace dxvk {
       DxvkMetaBlitResolveMode resolveMode = DxvkMetaBlitResolveMode::FilterNearest;
       /** Destination x runs along source y and vice versa */
       bool                    transpose   = false;
+      /** Single-sampled 2D sources only: sample no closer than half
+       *  a texel to the edges of the source rectangle */
+      bool                    clampToSrc  = false;
 
       bool eq(const Key& other) const {
         return srcViewType  == other.srcViewType
@@ -66,7 +69,8 @@ namespace dxvk {
             && dstSamples   == other.dstSamples
             && srcSamples   == other.srcSamples
             && resolveMode  == other.resolveMode
-            && transpose    == other.transpose;
+            && transpose    == other.transpose
+            && clampToSrc   == other.clampToSrc;
       }
 
       size_t hash() const {
@@ -77,6 +81,7 @@ namespace dxvk {
         hash.add(uint32_t(srcSamples));
         hash.add(uint32_t(resolveMode));
         hash.add(uint32_t(transpose));
+        hash.add(uint32_t(clampToSrc));
         return hash;
       }
     };
