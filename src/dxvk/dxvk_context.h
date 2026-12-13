@@ -412,13 +412,17 @@ namespace dxvk {
      * \param [in] dstOffsets Two pixel coordinates in the destination image
      * \param [in] srcOffsets Two pixel coordinates in the source image
      * \param [in] filter Texture filter
+     * \param [in] rotation Turn of the source picture. The source
+     *    offsets are taken before the turn, the destination offsets
+     *    give where the turned picture goes.
      */
     void blitImageView(
       const Rc<DxvkImageView>&    dstView,
       const VkOffset3D*           dstOffsets,
       const Rc<DxvkImageView>&    srcView,
       const VkOffset3D*           srcOffsets,
-            VkFilter              filter);
+            VkFilter              filter,
+            DxvkBlitRotation      rotation = DxvkBlitRotation::Identity);
     
     /**
      * \brief Clears a buffer with a fixed value
@@ -1404,7 +1408,8 @@ namespace dxvk {
       const VkOffset3D*           dstOffsets,
             Rc<DxvkImageView>     srcView,
       const VkOffset3D*           srcOffsets,
-            VkFilter              filter);
+            VkFilter              filter,
+            bool                  transpose);
 
     void blitImageHw(
       const Rc<DxvkImageView>&    dstView,
