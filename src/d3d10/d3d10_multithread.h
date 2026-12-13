@@ -91,6 +91,17 @@ namespace dxvk {
         ? D3D10DeviceLock(m_mutex)
         : D3D10DeviceLock();
     }
+
+    /**
+     * \brief Takes the lock whether or not protection is on
+     *
+     * For callers outside the application, which cannot
+     * know whether the application turned protection on.
+     * \returns The lock
+     */
+    D3D10DeviceLock AcquireLockAlways() {
+      return D3D10DeviceLock(m_mutex);
+    }
     
   private:
 

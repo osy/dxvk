@@ -4,6 +4,7 @@
 
 #include "../dxvk/dxvk_instance.h"
 
+#include "d3d11_context_imm.h"
 #include "d3d11_device.h"
 #include "d3d11_enums.h"
 #include "d3d11_interop.h"
@@ -485,6 +486,62 @@ extern "C" {
           uint32_t*             pCookie) {
     D3D11Buffer* buffer = GetCommonBuffer(static_cast<ID3D11Buffer*>(pBuffer));
     return buffer && pCookie && buffer->GetExternalCookie(pMapPtr, pCookie) ? 0 : -1;
+  }
+
+
+  DLLEXPORT int32_t dxvk_d3d11_context_blt(
+          void*                 pContext,
+          void*                 pDstResource,
+          uint32_t              DstSubresource,
+    const dxn_rect*             pDstRect,
+          void*                 pSrcResource,
+          uint32_t              SrcSubresource,
+    const dxn_rect*             pSrcRect,
+          uint32_t              Filter,
+          uint32_t              Rotation) {
+    // No exception may reach the caller, which is C
+    try {
+      auto context = static_cast<ID3D11DeviceContext*>(pContext);
+
+      if (!context)
+        return E_INVALIDARG;
+
+      // A context of another library is outside the contract
+      Com<ID3D11VkExtContext1> ext;
+
+      if (FAILED(context->QueryInterface(__uuidof(ID3D11VkExtContext1), reinterpret_cast<void**>(&ext))))
+        return E_INVALIDARG;
+
+      if (context->GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE)
+        return E_INVALIDARG;
+
+      D3D11_FILTER filter;
+
+      switch (Filter) {
+        case DXN_BLT_FILTER_POINT:  filter = D3D11_FILTER_MIN_MAG_MIP_POINT;  break;
+        case DXN_BLT_FILTER_LINEAR: filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; break;
+        default: return E_INVALIDARG;
+      }
+
+      RECT dstRect = { }, srcRect = { };
+
+      if (pDstRect)
+        dstRect = RECT { pDstRect->left, pDstRect->top, pDstRect->right, pDstRect->bottom };
+
+      if (pSrcRect)
+        srcRect = RECT { pSrcRect->left, pSrcRect->top, pSrcRect->right, pSrcRect->bottom };
+
+      return static_cast<D3D11DeviceContextExt<D3D11ImmediateContext>*>(ext.ptr())->Blt(
+        static_cast<ID3D11Resource*>(pDstResource), DstSubresource, pDstRect ? &dstRect : nullptr,
+        static_cast<ID3D11Resource*>(pSrcResource), SrcSubresource, pSrcRect ? &srcRect : nullptr,
+        filter, DXGI_MODE_ROTATION(Rotation));
+    } catch (const DxvkError& e) {
+      Logger::err(e.message());
+      return E_FAIL;
+    } catch (...) {
+      Logger::err("dxvk_d3d11_context_blt: unexpected exception");
+      return E_FAIL;
+    }
   }
 #endif
 
