@@ -7,6 +7,7 @@
     dxvk_d3d11_buffer_bind_external_fd;
     dxvk_d3d11_buffer_external_cookie;
     dxvk_d3d11_context_blt;
+    dxvk_d3d11_fence_signal;
     dxvk_native_abi_version;
 
   local:

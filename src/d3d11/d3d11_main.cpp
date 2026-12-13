@@ -7,6 +7,7 @@
 #include "d3d11_context_imm.h"
 #include "d3d11_device.h"
 #include "d3d11_enums.h"
+#include "d3d11_fence.h"
 #include "d3d11_interop.h"
 
 #ifndef _WIN32
@@ -540,6 +541,31 @@ extern "C" {
       return E_FAIL;
     } catch (...) {
       Logger::err("dxvk_d3d11_context_blt: unexpected exception");
+      return E_FAIL;
+    }
+  }
+
+
+  DLLEXPORT int32_t dxvk_d3d11_fence_signal(
+          void*                 pFence,
+          uint64_t              Value) {
+    // No exception may reach the caller, which is C
+    try {
+      auto fence = static_cast<ID3D11Fence*>(pFence);
+
+      if (!fence)
+        return E_INVALIDARG;
+
+      // The embedder passes fences of this library only. S_FALSE: the
+      // fence stopped short of the value (a pending GPU signal of it, or
+      // the timeline's value difference); the embedder may ask again
+      return static_cast<D3D11Fence*>(fence)->GetFence()->signal(Value)
+        ? S_OK : S_FALSE;
+    } catch (const DxvkError& e) {
+      Logger::err(e.message());
+      return E_FAIL;
+    } catch (...) {
+      Logger::err("dxvk_d3d11_fence_signal: unexpected exception");
       return E_FAIL;
     }
   }
