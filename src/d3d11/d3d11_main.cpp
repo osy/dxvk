@@ -569,6 +569,30 @@ extern "C" {
       return E_FAIL;
     }
   }
+
+
+  DLLEXPORT int32_t dxvk_set_executable_path(
+    const char*                 pPath) {
+    // The program whose workload this process hosts: what getExePath
+    // answers, so the per-application profiles match it.  It is read when
+    // the instance is created, which the embedder calls this before.  The
+    // profiles match a Windows path's last component behind a backslash,
+    // so a bare file name gets one.
+    if (!pPath || !*pPath)
+      return unsetenv("DXVK_APP_PATH") ? E_FAIL : S_OK;
+
+    // No exception may reach the caller, which is C
+    try {
+      std::string path = pPath;
+
+      if (path.find('\\') == std::string::npos)
+        path.insert(0, 1, '\\');
+
+      return setenv("DXVK_APP_PATH", path.c_str(), 1) ? E_FAIL : S_OK;
+    } catch (...) {
+      return E_FAIL;
+    }
+  }
 #endif
 
 }

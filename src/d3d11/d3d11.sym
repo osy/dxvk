@@ -9,6 +9,7 @@
     dxvk_d3d11_context_blt;
     dxvk_d3d11_fence_signal;
     dxvk_native_abi_version;
+    dxvk_set_executable_path;
 
   local:
     *;
