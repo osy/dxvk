@@ -218,6 +218,8 @@ namespace dxvk {
     dxvk::thread                m_submitThread;
     dxvk::thread                m_finishThread;
 
+    void setLastError(VkResult status);
+
     void submitCmdLists();
 
     void finishCmdLists();

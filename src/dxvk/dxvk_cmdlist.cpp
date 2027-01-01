@@ -285,10 +285,12 @@ namespace dxvk {
         sparseBind->waitSemaphore(semaphores.graphics, timelines.graphics);
         sparseBind->waitSemaphore(semaphores.transfer, timelines.transfer);
 
-        sparseBind->signalSemaphore(semaphores.graphics, ++timelines.graphics);
+        sparseBind->signalSemaphore(semaphores.graphics, timelines.graphics + 1u);
 
         if ((status = sparseBind->submit(m_device, sparse.queueHandle)))
           return status;
+
+        timelines.graphics += 1u;
 
         m_commandSubmission.waitSemaphore(semaphores.graphics,
           timelines.graphics, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT);
@@ -304,10 +306,12 @@ namespace dxvk {
       // transfer queue so that all subsequent commands get stalled as necessary.
       if (m_device->hasDedicatedTransferQueue() && !m_commandSubmission.isEmpty()) {
         m_commandSubmission.signalSemaphore(semaphores.transfer,
-          ++timelines.transfer, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT);
+          timelines.transfer + 1u, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT);
 
         if ((status = m_commandSubmission.submit(m_device, transfer.queueHandle, trackedId)))
           return status;
+
+        timelines.transfer += 1u;
 
         m_commandSubmission.waitSemaphore(semaphores.transfer,
           timelines.transfer, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT);
@@ -345,21 +349,25 @@ namespace dxvk {
       }
 
       m_commandSubmission.signalSemaphore(semaphores.graphics,
-        ++timelines.graphics, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT);
+        timelines.graphics + 1u, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT);
 
       // Finally, submit all graphics commands of the current submission
       if ((status = m_commandSubmission.submit(m_device, graphics.queueHandle, trackedId)))
         return status;
+
+      timelines.graphics += 1u;
 
       // If there are WSI semaphores involved, do another submit only
       // containing a timeline semaphore signal so that we can be sure
       // that they are safe to use afterwards.
       if ((m_wsiSemaphores.present || m_wsiSemaphores.acquire) && isLast) {
         m_commandSubmission.signalSemaphore(semaphores.graphics,
-          ++timelines.graphics, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT);
+          timelines.graphics + 1u, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT);
 
         if ((status = m_commandSubmission.submit(m_device, graphics.queueHandle, trackedId)))
           return status;
+
+        timelines.graphics += 1u;
       }
 
       // Finally, submit semaphore wait on the transfer queue. If this

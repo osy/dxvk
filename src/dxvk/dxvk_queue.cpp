@@ -126,6 +126,17 @@ namespace dxvk {
   }
 
 
+  void DxvkSubmissionQueue::setLastError(VkResult status) {
+    // Keep the first error, but let device loss override it
+    VkResult expected = VK_SUCCESS;
+
+    if (status == VK_ERROR_DEVICE_LOST)
+      m_lastError = status;
+    else
+      m_lastError.compare_exchange_strong(expected, status);
+  }
+
+
   void DxvkSubmissionQueue::submitCmdLists() {
     env::setThreadName("dxvk-submit");
 
@@ -147,8 +158,12 @@ namespace dxvk {
         entry = std::move(m_submitQueue.front());
       }
 
-      // Submit command buffer to device
-      if (m_lastError != VK_ERROR_DEVICE_LOST) {
+      // Submit command buffer to device. Don't submit anything after
+      // an error so that drivers get a chance to recover, and since
+      // subsequent submissions may depend on work that never ran.
+      VkResult status = m_lastError;
+
+      if (status == VK_SUCCESS) {
         std::lock_guard<dxvk::mutex> lock(m_mutexQueue);
 
         if (m_callback)
@@ -164,7 +179,6 @@ namespace dxvk {
 
           entry.result = entry.submit.cmdList->submit(
             m_semaphores, m_timelines, trackedSubmitId);
-          entry.timelines = m_timelines;
         } else if (entry.present.presenter != nullptr) {
           if (entry.latency.tracker)
             entry.latency.tracker->notifyQueuePresentBegin(entry.latency.frameId);
@@ -183,31 +197,28 @@ namespace dxvk {
 
         if (m_callback)
           m_callback(false);
+
+        if (entry.result != VK_SUCCESS && (entry.submit.cmdList != nullptr || entry.result == VK_ERROR_DEVICE_LOST)) {
+          Logger::err(str::format("DxvkSubmissionQueue: Command submission failed: ", entry.result));
+          setLastError(entry.result);
+        }
       } else {
-        // Don't submit anything after device loss
-        // so that drivers get a chance to recover
-        entry.result = VK_ERROR_DEVICE_LOST;
+        entry.result = status;
       }
 
       if (entry.status)
         entry.status->result = entry.result;
       
-      // On success, pass it on to the queue thread
+      // Always pass the entry on to the queue thread so that resources get
+      // released even if the submission failed. Timeline values are only
+      // advanced for work that was actually submitted, so waiting for them
+      // is safe. Do not wait for the device to go idle here, since this
+      // thread must keep draining the queue for that to ever happen.
+      entry.timelines = m_timelines;
+
       { std::unique_lock<dxvk::mutex> lock(m_mutex);
 
-        bool doForward = (entry.result == VK_SUCCESS) ||
-          (entry.present.presenter != nullptr && entry.result != VK_ERROR_DEVICE_LOST);
-
-        if (doForward) {
-          m_finishQueue.push(std::move(entry));
-        } else {
-          Logger::err(str::format("DxvkSubmissionQueue: Command submission failed: ", entry.result));
-          m_lastError = entry.result;
-
-          if (m_lastError != VK_ERROR_DEVICE_LOST)
-            m_device->waitForIdle();
-        }
-
+        m_finishQueue.push(std::move(entry));
         m_submitQueue.pop();
         m_submitCond.notify_all();
       }
@@ -261,16 +272,24 @@ namespace dxvk {
 
           status = vk->vkWaitSemaphores(vk->device(), &waitInfo, ~0ull);
 
+          if (status != VK_SUCCESS && status != VK_ERROR_DEVICE_LOST) {
+            Logger::err(str::format("DxvkSubmissionQueue: Failed to wait for submission: ", status));
+            setLastError(status);
+
+            // The GPU may still be using the command list, so wait for the
+            // device directly. Waiting for the submission queue to drain
+            // would deadlock since this thread is the one draining it.
+            lockDeviceQueue();
+            status = vk->vkDeviceWaitIdle(vk->device());
+            unlockDeviceQueue();
+          }
+
           if (entry.latency.tracker && status == VK_SUCCESS)
             entry.latency.tracker->notifyGpuExecutionEnd(entry.latency.frameId);
         }
 
-        if (status != VK_SUCCESS) {
-          m_lastError = status;
-
-          if (status != VK_ERROR_DEVICE_LOST)
-            m_device->waitForIdle();
-        }
+        if (status != VK_SUCCESS)
+          setLastError(status);
       } else if (entry.present.presenter != nullptr) {
         // Signal the frame and then immediately destroy the reference.
         // This is necessary since the front-end may want to explicitly
